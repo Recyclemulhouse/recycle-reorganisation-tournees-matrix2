@@ -36,8 +36,9 @@ describe('créneaux et journée', () => {
   it('découpe la journée d\'un collecteur en plages successives de 7h à 15h', () => {
     const plages = plagesDeTravail([tournee('a', '2026-03-18', 1, ['x']), tournee('b', '2026-03-18', 2, ['y'])], P,
       { a: h(2), b: h(2) });
-    expect(plages.a).toEqual([h(7), h(11)]);
-    expect(plages.b).toEqual([h(11), h(15)]);
+    // 10 min au dépôt entre les deux tournées
+    expect(plages.a).toEqual([h(7), h(10) + 55 * 60]);
+    expect(plages.b).toEqual([h(11) + 5 * 60, h(15)]);
   });
 });
 

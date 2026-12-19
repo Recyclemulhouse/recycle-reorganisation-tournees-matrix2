@@ -36,15 +36,19 @@ export function plagesDeTravail(
         // Durée actuelle de chaque tournée (mesurée par VROOM si possible, sinon estimée),
         // puis le temps libre de la journée partagé à parts égales entre les tournées.
         const besoins = groupe.map((t) => dureesMesurees?.[t.id] ?? poidsTournee(t.clientIds.length, p));
+        // Entre deux tournées, le collecteur passe tempsDepot au dépôt (les trajets aller et retour
+        // sont déjà dans chaque tournée : VROOM part du dépôt et y revient).
+        const pauses = (groupe.length - 1) * (p.tempsDepot ?? 0);
+        const utile = Math.max(0, duree - pauses);
         const total = besoins.reduce((s, x) => s + x, 0);
-        const libre = Math.max(0, duree - total);
-        const echelle = total > duree ? duree / total : 1;
+        const libre = Math.max(0, utile - total);
+        const echelle = total > utile ? utile / total : 1;
         let debut = p.debutJournee;
         groupe.forEach((t, i) => {
             const longueur = besoins[i] * echelle + libre / groupe.length;
             const fin = i === groupe.length - 1 ? p.finJournee : Math.round(debut + longueur);
             plages[t.id] = [debut, fin];
-            debut = fin;
+            debut = fin + (p.tempsDepot ?? 0);
         });
     }
     return plages;

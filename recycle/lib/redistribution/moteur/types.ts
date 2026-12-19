@@ -13,6 +13,8 @@ export interface ParametresMoteur {
     tempsArret: number;
     /** Seaux qu'une tournée peut emporter avant de repasser au dépôt */
     capaciteTournee: number;
+    /** Temps passé au dépôt entre deux tournées d'un même collecteur (vidage, rechargement) */
+    tempsDepot: number;
     depot: { lat: number; lng: number };
 }
 
@@ -21,6 +23,7 @@ export const PARAMETRES_PAR_DEFAUT: ParametresMoteur = {
     finJournee: 15 * 3600,
     tempsArret: 4 * 60,
     capaciteTournee: 90,
+    tempsDepot: 10 * 60,
     depot: { lat: 47.761960679744554, lng: 7.3594077260622095 },
 };
 
