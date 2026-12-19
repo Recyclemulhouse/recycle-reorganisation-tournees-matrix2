@@ -40,6 +40,7 @@ interface Resolution {
 async function resoudreVague(
     demande: DemandeProposition, jours: string[], clientsAReplacer: string[],
     tournees: TourneeMoteur[], p: ParametresMoteur, vroom: AppelVroom,
+    joursPreferes?: Map<string, Set<string>>,
 ): Promise<Resolution> {
     const sansCreneau = new Set<string>();
     const base = { mode: "insertion" as const, jours, tournees, clients: demande.clients, parametres: p };
@@ -58,13 +59,35 @@ async function resoudreVague(
 
     // 2 et 3. Résolution avec les clients à replacer
     const construit = construireProbleme({
-        ...base, mode: demande.mode, clientsAReplacer, sansCreneau, dureesMesurees,
+        ...base, mode: demande.mode, clientsAReplacer, sansCreneau, dureesMesurees, joursPreferes,
     });
     if (construit.probleme.vehicles.length === 0) {
         return { construit, solution: { code: 0, routes: [], unassigned: [] }, sansCreneau };
     }
     const solution = verifier(await vroom(construit.probleme));
     return { construit, solution, sansCreneau };
+}
+
+const UN_JOUR_MS = 86_400_000;
+const ecartJours = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / UN_JOUR_MS;
+
+/**
+ * Règle « jour le plus éloigné » : pour un client qui a d'autres passages dans les jours proches,
+ * on ne garde que les jours de la vague les plus éloignés de ces passages.
+ */
+export function calculerJoursPreferes(
+    clientIds: string[], jours: string[], autresPassages: Record<string, string[]> = {},
+): Map<string, Set<string>> {
+    const res = new Map<string, Set<string>>();
+    for (const id of clientIds) {
+        const autres = (autresPassages[id] ?? []).filter((d) => !jours.includes(d));
+        if (autres.length === 0 || jours.length < 2) continue;
+        const ecart = (d: string) => Math.min(...autres.map((a) => ecartJours(a, d)));
+        const max = Math.max(...jours.map(ecart));
+        const meilleurs = jours.filter((d) => ecart(d) === max);
+        if (meilleurs.length < jours.length) res.set(id, new Set(meilleurs));
+    }
+    return res;
 }
 
 function horsCreneau(demande: DemandeProposition, clientId: string, date: string, arrivee: number, p: ParametresMoteur): boolean {
@@ -109,7 +132,24 @@ export async function proposerRedistribution(demandeInitiale: DemandeProposition
         if (restants.length === 0) break;
         const tournees = demande.tournees.filter((t) => jours.includes(t.date));
         if (tournees.length === 0) continue;
-        const { construit, solution, sansCreneau } = await resoudreVague(demande, jours, restants, tournees, p, vroom);
+        const joursOuverts = jours.filter((d) => tournees.some((t) => t.date === d));
+        const joursPreferes = calculerJoursPreferes(restants, joursOuverts, demande.autresPassages);
+        let resolution = await resoudreVague(demande, jours, restants, tournees, p, vroom, joursPreferes);
+        if (joursPreferes.size > 0) {
+            const bloques = (resolution.solution.unassigned ?? [])
+                .map((u) => resolution.construit.jobs.get(u.id))
+                .filter((j) => j?.isNew && joursPreferes.has(j.clientId));
+            if (bloques.length > 0) {
+                // Le jour le plus éloigné est plein : on autorise les autres jours de la vague
+                const sansPreference = await resoudreVague(demande, jours, restants, tournees, p, vroom);
+                const nbPlaces = (r: Resolution) => r.construit.probleme.jobs.length - (r.solution.unassigned ?? []).length;
+                if (nbPlaces(sansPreference) > nbPlaces(resolution)) {
+                    resolution = sansPreference;
+                    avertissements.push(`${bloques.length} client(s) n'ont pas pu aller sur le jour le plus éloigné de leur autre passage : placés sur un autre jour.`);
+                }
+            }
+        }
+        const { construit, solution, sansCreneau } = resolution;
         sansCreneau.forEach((id) => avertissements.push(
             `${demande.clients[id]?.nom ?? id} : le planning actuel ne respecte pas ses horaires d'ouverture, ils ont été ignorés pour ce client.`,
         ));

@@ -103,6 +103,8 @@ export interface EntreeProbleme {
     dureesMesurees?: Record<string, number>;
     /** true : chaque tournée dispose de toute la journée (sert à mesurer les tournées actuelles) */
     journeeEntiere?: boolean;
+    /** Jours autorisés pour certains clients à replacer (règle du jour le plus éloigné) */
+    joursPreferes?: Map<string, Set<string>>;
 }
 
 export function construireProbleme(e: EntreeProbleme): ProblemeConstruit {
@@ -172,6 +174,8 @@ export function construireProbleme(e: EntreeProbleme): ProblemeConstruit {
         const fenetres: Fenetre[] = [];
         for (const d of joursAvecTournee) {
             if (joursDejaPrevus.get(clientId)?.has(d)) continue;
+            const preferes = e.joursPreferes?.get(clientId);
+            if (preferes && !preferes.has(d)) continue;
             const cr = creneauxDuJour(c, d, p);
             if (cr) fenetres.push(...decalerAuJour(cr, indexJour.get(d)!));
         }

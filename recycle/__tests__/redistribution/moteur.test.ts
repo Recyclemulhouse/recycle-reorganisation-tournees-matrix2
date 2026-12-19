@@ -1,5 +1,5 @@
 import { construireProbleme, fusionnerFenetres, plagesDeTravail } from '@/lib/redistribution/moteur/probleme';
-import { proposerRedistribution, ErreurVroom } from '@/lib/redistribution/moteur/moteur';
+import { proposerRedistribution, ErreurVroom, calculerJoursPreferes } from '@/lib/redistribution/moteur/moteur';
 import { jourOuvreDecale, vaguesCandidates } from '@/lib/redistribution/moteur/jours';
 import { PARAMETRES_PAR_DEFAUT, type ClientMoteur, type DemandeProposition, type TourneeMoteur, type VroomProbleme, type VroomSolution } from '@/lib/redistribution/moteur/types';
 
@@ -130,5 +130,22 @@ describe('moteur de proposition', () => {
   it('remonte une erreur VROOM au lieu de renvoyer des tournées vides', async () => {
     await expect(proposerRedistribution(base(), async () => ({ code: 3, error: 'Too many table coordinates' })))
       .rejects.toBeInstanceOf(ErreurVroom);
+  });
+});
+
+describe('jour le plus éloigné de l\'autre passage', () => {
+  it('garde le jour le plus loin de l\'autre passage du client', () => {
+    // tournée du jeudi 19/03 annulée ; le client passe aussi le mardi 17/03 -> vendredi 20/03 plutôt que mercredi 18/03
+    const pref = calculerJoursPreferes(['n', 'm'], ['2026-03-18', '2026-03-20'], { n: ['2026-03-17'] });
+    expect(Array.from(pref.get('n')!)).toEqual(['2026-03-20']);
+    expect(pref.has('m')).toBe(false);
+  });
+  it('le problème VROOM ne propose que le jour préféré', () => {
+    const tournees = [tournee('a', '2026-03-18', 1, []), tournee('b', '2026-03-20', 1, [])];
+    const { probleme } = construireProbleme({
+      mode: 'insertion', jours: ['2026-03-18', '2026-03-20'], tournees, clientsAReplacer: ['n'],
+      clients: { n: client('n') }, parametres: P, joursPreferes: new Map([['n', new Set(['2026-03-20'])]]),
+    });
+    expect(probleme.jobs[0].time_windows).toEqual([[86400 + h(7), 86400 + h(15)]]);
   });
 });

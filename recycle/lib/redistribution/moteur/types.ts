@@ -61,6 +61,11 @@ export interface DemandeProposition {
     parametres?: Partial<ParametresMoteur>;
     /** Tournée exceptionnelle à proposer pour les clients qui ne rentrent nulle part */
     exceptionnelle?: { date: string; collecteurId: string; collecteurNom: string };
+    /**
+     * Autres passages de chaque client à replacer dans les jours proches (AAAA-MM-JJ),
+     * hors tournées annulées : on le replace de préférence le jour le plus éloigné de ces passages.
+     */
+    autresPassages?: Record<string, string[]>;
 }
 
 /** Identifiant provisoire d'une tournée exceptionnelle proposée (créée à l'enregistrement) */

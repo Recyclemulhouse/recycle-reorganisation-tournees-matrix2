@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import postgres from "postgres";
 import { proposerRedistribution, ErreurVroom } from "@/lib/redistribution/moteur/moteur";
-import { chargerClients, chargerTournees, chargerTourneesAnnulees, nomCollecteur, STATUT_ANNULEE } from "@/lib/redistribution/moteur/donnees";
+import { chargerAutresPassages, chargerClients, chargerTournees, chargerTourneesAnnulees, nomCollecteur, STATUT_ANNULEE } from "@/lib/redistribution/moteur/donnees";
 import { aujourdhuiParis, estJourOuvre, jourOuvreDecale, vaguesCandidates } from "@/lib/redistribution/moteur/jours";
 import { appelVroomHttp } from "@/lib/redistribution/moteur/vroom";
 import type { ModeProposition } from "@/lib/redistribution/moteur/types";
@@ -88,8 +88,9 @@ export async function POST(request: NextRequest) {
         const idsClients = Array.from(new Set([...clientsAReplacer, ...tournees.flatMap((t) => t.clientIds)]));
         const clients = await chargerClients(sql, idsClients, tousLesJours);
 
+        const autresPassages = await chargerAutresPassages(sql, clientsAReplacer, dates[0], ids);
         const proposition = await proposerRedistribution(
-            { mode, clientsAReplacer, origineParClient, vagues, tournees, clients, exceptionnelle },
+            { mode, clientsAReplacer, origineParClient, vagues, tournees, clients, exceptionnelle, autresPassages },
             appelVroomHttp(),
         );
         return NextResponse.json({ success: true, dateAnnulee: dates[0], vagues, ...proposition });

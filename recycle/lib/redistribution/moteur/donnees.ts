@@ -75,6 +75,29 @@ export async function chargerTournees(sql: Sql, dates: string[], exclure: string
     return Array.from(parId.values());
 }
 
+/**
+ * Autres passages des clients autour d'une date (± `rayon` jours), hors tournées annulées et hors `exclure`.
+ * Sert à replacer un client multi-passages le plus loin possible de son autre passage.
+ */
+export async function chargerAutresPassages(
+    sql: Sql, clientIds: string[], date: string, exclure: string[], rayon = 6,
+): Promise<Record<string, string[]>> {
+    if (clientIds.length === 0) return {};
+    const lignes = await sql<{ entreprise: string; date: string }[]>`
+        SELECT DISTINCT te.entreprise, TO_CHAR(t.date, 'YYYY-MM-DD') AS date
+        FROM tourneeentreprise te
+        JOIN tournee t ON t.tournee_id = te.tournee_id
+        WHERE te.entreprise = ANY(${clientIds}::uuid[])
+          AND t.date BETWEEN ${date}::date - ${rayon}::int AND ${date}::date + ${rayon}::int
+          AND t.statut_tournee IS DISTINCT FROM ${STATUT_ANNULEE}
+          AND t.statut_tournee IS DISTINCT FROM 'annulee'
+          AND NOT (t.tournee_id = ANY(${exclure}::uuid[]))
+    `;
+    const res: Record<string, string[]> = {};
+    for (const l of lignes) (res[l.entreprise] ??= []).push(l.date);
+    return res;
+}
+
 /** Clients avec coordonnées, seaux et créneaux d'ouverture pour chacune des dates */
 export async function chargerClients(sql: Sql, ids: string[], dates: string[]): Promise<Record<string, ClientMoteur>> {
     if (ids.length === 0) return {};
