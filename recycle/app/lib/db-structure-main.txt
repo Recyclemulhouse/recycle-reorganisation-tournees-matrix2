@@ -1,0 +1,74 @@
+#	table_name	column_name	data_type	is_nullable	column_default
+1	collecteurtournee	collecteur_id	uuid	NO	
+2	collecteurtournee	tournee_id	uuid	NO	
+3	disponibilites	entreprise	uuid	NO	
+4	disponibilites	jour	character varying	YES	
+5	disponibilites	matin_debut	time without time zone	YES	
+6	disponibilites	matin_fin	time without time zone	YES	
+7	disponibilites	apresmidi_debut	time without time zone	YES	
+8	disponibilites	apresmidi_fin	time without time zone	YES	
+9	disponibilites	date_modification	timestamp without time zone	YES	CURRENT_TIMESTAMP
+10	disponibilites	current	boolean	YES	
+11	entreprise	entreprise	uuid	NO	uuid_generate_v4()
+12	entreprise	raison_sociale	character varying	YES	
+13	entreprise	date_installation	date	YES	
+14	entreprise	adresse_site	character varying	YES	
+15	entreprise	contact_principal	character varying	YES	
+16	entreprise	email_principal	character varying	YES	
+17	entreprise	tel_principal	character varying	YES	
+18	entreprise	contact_facturation	character varying	YES	
+19	entreprise	email_facturation	character varying	YES	
+20	entreprise	adresse_facturation	character varying	YES	
+21	entreprise	info_facturation	text	YES	
+22	entreprise	contact_site	character varying	YES	
+23	entreprise	info_generale	text	YES	
+24	entreprise	adresse_lat	double precision	YES	
+25	entreprise	adresse_lng	double precision	YES	
+26	entreprise	signature	boolean	YES	false
+27	entreprise	sur_planning	boolean	YES	false
+28	entreprise	mandat_sepa_envoye	boolean	YES	false
+29	entreprise	facture_mensuelle	boolean	YES	false
+30	entreprise	mandat_sepa_signe_programme	boolean	YES	false
+31	entreprise	nb_seaux_theorique_5l	smallint	YES	0
+32	entreprise	nb_seaux_theorique_22l	smallint	YES	0
+33	entreprise	nb_seaux_theorique_120l	smallint	YES	0
+34	entreprise	chiffre_affaire_theorique	numeric	YES	0
+35	entreprise	tel_facturation	character varying	YES	''::character varying
+36	entreprise	role_contact_principal	character varying	YES	'Autre'::character varying
+37	entreprise	tel_contact_site	character varying	YES	
+38	entreprise	acces	character varying	YES	
+39	entreprise	ville	text	YES	
+40	entreprise	code_postal	text	YES	
+41	entreprise	pays	text	YES	
+42	entreprise	archived	boolean	NO	false
+43	entreprise	archived_at	timestamp with time zone	YES	
+44	tournee	tournee_id	uuid	NO	uuid_generate_v4()
+45	tournee	date	date	YES	
+46	tournee	tournee_index	smallint	YES	
+47	tournee	tournee_exceptionnelle	boolean	YES	false
+48	tournee	statut_tournee	character varying	YES	
+49	tournee	heure_debut_tournee	timestamp without time zone	YES	
+50	tournee	heure_fin_tournee	timestamp without time zone	YES	
+51	tourneeentreprise	tournee_id	uuid	NO	
+52	tourneeentreprise	entreprise	uuid	NO	
+53	tourneeentreprise	tournee_entreprise_index	smallint	YES	
+54	tourneeentreprise	date	date	YES	
+55	tourneeentreprise	commentaire_gestionnaire	text	YES	
+56	tourneeentreprise	commentaire_collecteur	text	YES	
+57	tourneeentreprise	nb_seaux_effectif_5l	smallint	YES	
+58	tourneeentreprise	nb_seaux_effectif_22l	smallint	YES	
+59	tourneeentreprise	nb_seaux_effectif_120l	smallint	YES	
+60	tourneeentreprise	is_entreprise_ouverte	boolean	YES	true
+61	tourneeentreprise	statut_tournee_entreprise	character varying	YES	
+62	tourneeentreprise	heure_debut_tournee_entreprise	timestamp without time zone	YES	
+63	tourneeentreprise	heure_fin_tournee_entreprise	timestamp without time zone	YES	
+64	tourneeentreprise	incident_archived	boolean	YES	false
+65	tourneeentreprise	incident_archived_at	timestamp with time zone	YES	
+66	tourneeentreprise	collecteur_id	uuid	NO	
+67	users	id	integer	NO	nextval('users_id_seq'::regclass)
+68	users	name	character varying	NO	
+69	users	email	character varying	NO	
+70	users	password_hash	character varying	NO	
+71	users	created_at	timestamp without time zone	YES	CURRENT_TIMESTAMP
+72	users	role	character varying	NO	'gestionnaire'::character varying
+73	users	collecteur_id	uuid	YES	gen_random_uuid()

@@ -1,0 +1,26 @@
+# env
+.env
+.env.local
+.env.*.local
+
+# Next.js / Node
+.next/
+out/
+node_modules/
+npm-debug.log*
+coverage/
+dist/
+build/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Données : jamais de données réelles dans le dépôt
+osrm-data/
+database/*seed*.sql
+database/*dump*.sql
+*.csv
+*.pbf

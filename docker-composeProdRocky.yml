@@ -1,0 +1,78 @@
+services:
+  app:
+    build:
+      context: ./recycle
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_USE_CANONICAL_SYSTEM: ${NEXT_PUBLIC_USE_CANONICAL_SYSTEM:-true}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DATABASE}
+      - VROOM_URL=http://vroom:3000
+      - OSRM_HOST=osrm
+      - OSRM_PORT=5000
+
+      # Auth.js v5
+      - AUTH_URL=http://217.182.133.177:${APP_PORT:-3000}
+      - AUTH_SECRET=${AUTH_SECRET}
+      - AUTH_TRUST_HOST=true
+
+      # (facultatif : tu peux les supprimer, v5 lit surtout les AUTH_*)
+      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
+      - NEXTAUTH_URL=http://217.182.133.177:${APP_PORT:-3000}
+
+      - MAIL_SERVICE=pasHog
+      - MAIL_HOST=hebergeur
+      - MAIL_PORT=587
+      - MAIL_ADRESS=adressemail
+      - MAIL_PASS=motdepasemail
+
+    depends_on:
+      - db
+      - vroom
+      - osrm
+    restart: unless-stopped
+
+  db:
+    image: postgres:18
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DATABASE}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      # les scripts SQL du dossier ./database sont executés au premier lancement. ou quand le dossier ./database/postgresSave est supprimé
+      - ./database:/docker-entrypoint-initdb.d:ro
+      # sauvegarde toutes les données de la bdd dans le dossier ./database/postgresSave
+      - ./database/postgresSave:/var/lib/postgresql
+
+    restart: unless-stopped
+
+  vroom:
+    image: ghcr.io/vroom-project/vroom-docker:latest
+    ports:
+      - "${VROOM_PORT:-3002}:3000"
+    volumes:
+      - ./docker/vroom/config.yml:/vroom-express/config.yml
+    restart: unless-stopped
+
+  osrm:
+    image: osrm/osrm-backend
+    container_name: osrm
+    ports:
+      - "${OSRM_PORT:-5000}:5000"
+    volumes:
+      - ./osrm-data:/data
+    command: osrm-routed --algorithm mld /data/alsace-latest.osrm
+    restart: unless-stopped
+
+
+  adminer:
+    image: adminer
+    ports:
+      - "${ADMINER_PORT:-5001}:8080"
+
+volumes:
+  pgdata:

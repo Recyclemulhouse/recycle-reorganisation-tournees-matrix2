@@ -1,0 +1,29 @@
+.tooltipContainer {
+    position: relative;
+    display: flex;
+    width : 100%;
+  }
+  
+  .tooltipText {
+    visibility: hidden;
+    width: 120px;
+    color: white;
+    font-weight: 500;
+    background-color: rgb(163, 163, 163);
+    text-align: center;
+    padding: 5px 0;
+    border-radius: 6px;
+    position: absolute;
+    z-index: 1;
+    bottom: 125%; /* Position the tooltip above the text */
+    left: 50%;
+    margin-left: -60px; /* Use half of the width to center the tooltip */
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  
+  .tooltipContainer:hover > * {
+    visibility: visible;
+    opacity: 1;
+  }
+  

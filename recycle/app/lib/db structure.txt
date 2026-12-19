@@ -1,0 +1,190 @@
+
+CREATE TABLE Entreprise (
+    entreprise UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    raison_sociale VARCHAR(255),
+    date_installation DATE,
+    adresse_site VARCHAR(255),
+    contact_principal VARCHAR(255),
+    role_contact_principal VARCHAR(50) DEFAULT Autre,
+    email_principal VARCHAR(255),
+    tel_principal VARCHAR(35),
+    contact_facturation VARCHAR(255),
+    tel_facturation VARCHAR(35),
+    email_facturation VARCHAR(255),
+    adresse_facturation VARCHAR(255),
+    info_facturation TEXT,
+    contact_site VARCHAR(255),
+    tel_contact_site VARCHAR(35),
+    acces VARCHAR(20),
+    info_generale TEXT,
+    adresse_lat DOUBLE PRECISION,
+    adresse_lng DOUBLE PRECISION,
+    signature BOOLEAN DEFAULT FALSE,
+    sur_planning BOOLEAN DEFAULT FALSE,
+    mandat_sepa_envoye BOOLEAN DEFAULT FALSE,
+    facture_mensuelle BOOLEAN DEFAULT FALSE,
+    mandat_sepa_signe_programme BOOLEAN DEFAULT FALSE,
+    nb_seaux_theorique_5l SMALLINT DEFAULT 0, 
+    nb_seaux_theorique_22l SMALLINT DEFAULT 0, 
+    nb_seaux_theorique_120l SMALLINT DEFAULT 0,
+    chiffre_affaire_theorique INTEGER DEFAULT 0
+);
+
+CREATE TABLE disponibilites (
+    entreprise UUID NOT NULL,
+    jour VARCHAR(15) CHECK (jour IN ('lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche')),
+    matin_debut TIME,
+    matin_fin TIME,
+    apresmidi_debut TIME,
+    apresmidi_fin TIME,
+    date_modification TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    current BOOLEAN
+    FOREIGN KEY (entreprise) REFERENCES Entreprise(entreprise) ON DELETE CASCADE
+);
+
+CREATE TABLE Tournee (
+    tournee_id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    date DATE,
+    tournee_index SMALLINT,
+    tournee_exceptionnelle BOOLEAN DEFAULT false
+    statut_tournee VARCHAR(20),
+    heure_debut_tournee TIMESTAMP NULL,
+    heure_fin_tournee TIMESTAMP NULL
+);
+
+CREATE TABLE TourneeEntreprise (
+    tournee_id UUID,
+    entreprise UUID,
+    tournee_entreprise_index SMALLINT,
+    date DATE,
+    commentaire_gestionnaire TEXT,
+    commentaire_collecteur TEXT,
+    nb_seaux_effectif_5l SMALLINT, 
+    nb_seaux_effectif_22l SMALLINT, 
+    nb_seaux_effectif_120l SMALLINT,
+    is_entreprise_ouverte BOOLEAN DEFAULT TRUE,
+    incident_archived BOOLEAN DEFAULT FALSE,
+    incident_archived_at TIMESTAMP NULL,
+    -- Champs surpoids
+    seaux_trop_lourds BOOLEAN DEFAULT FALSE,
+    surpoids_estime_l NUMERIC NULL,
+    seaux_supp_5l SMALLINT NULL,
+    seaux_supp_22l SMALLINT NULL,
+    seaux_supp_120l SMALLINT NULL,
+    -- Cas récurrent signalé par le collecteur
+    cas_recurrent VARCHAR(50) DEFAULT NULL,
+    statut_tournee_entreprise VARCHAR(20),
+    heure_debut_tournee_entreprise TIMESTAMP NULL,
+    heure_fin_tournee_entreprise TIMESTAMP NULL,
+    PRIMARY KEY (tournee_id, entreprise),
+    FOREIGN KEY (entreprise) REFERENCES Entreprise(entreprise) ON DELETE CASCADE,
+    FOREIGN KEY (tournee_id) REFERENCES Tournee(tournee_id) ON DELETE CASCADE
+);
+
+
+    -- Générer des tournées
+        DO $$
+        DECLARE
+            start_date DATE := '2023-09-01';
+            end_date DATE := start_date + INTERVAL '2 year';
+            d DATE := start_date;
+            tournee_index INT;
+        BEGIN
+            WHILE d <= end_date LOOP
+                IF EXTRACT(DOW FROM d) BETWEEN 1 AND 5 THEN  -- du lundi au vendredi
+                    FOR tournee_index IN 1..5 LOOP
+                        INSERT INTO Tournee (date, tournee_index) VALUES (d, tournee_index);
+                    END LOOP;
+                END IF;
+                d := d + INTERVAL '1 day';  -- incrémente d'un jour
+            END LOOP;
+        END $$;
+
+
+
+  CREATE TABLE users (
+    id SERIAL PRIMARY KEY, -- Auto-incrementing unique ID for each user
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE, -- Email must be unique
+    password_hash VARCHAR(255) NOT NULL, -- Password hash
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP -- Timestamp for record creation
+);
+
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+SELECT crypt('mot_de_passe_ici', gen_salt('bf', 12));
+
+---> $2a$12$H1a0xI1AWGODqEjJSEDmMea8n1Pu5eip7xPi8cKlJvz04mWGLaSSK carokann
+
+INSERT INTO users(
+email,
+name,
+password_hash)
+VALUES (
+'etudiant@example.com',
+'Teo',
+'hash_géneré_avec_crypt'
+)
+
+
+API  MATRIX
+VOTRE_CLE_API_GOOGLE
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS collecteur_id UUID;
+UPDATE users 
+SET collecteur_id = uuid_generate_v4() 
+WHERE collecteur_id IS NULL;
+ALTER TABLE users ADD CONSTRAINT users_collecteur_id_unique UNIQUE (collecteur_id);
+
+-- Créer la table CollecteurTournee
+CREATE TABLE IF NOT EXISTS CollecteurTournee (
+    collecteur_id UUID NOT NULL,
+    tournee_id UUID NOT NULL,
+    PRIMARY KEY (collecteur_id, tournee_id),
+    FOREIGN KEY (collecteur_id) REFERENCES users(collecteur_id) ON DELETE CASCADE,
+    FOREIGN KEY (tournee_id) REFERENCES Tournee(tournee_id) ON DELETE CASCADE
+);
+
+-- 3. Remplir CollecteurTournee
+DO $$
+DECLARE
+    premier_collecteur UUID;
+BEGIN
+    SELECT collecteur_id INTO premier_collecteur 
+    FROM users 
+    WHERE role = 'collecteur' AND collecteur_id IS NOT NULL
+    LIMIT 1;
+    
+    IF premier_collecteur IS NULL THEN
+        RAISE EXCEPTION 'Aucun collecteur avec collecteur_id trouvé';
+    END IF;
+    
+    INSERT INTO CollecteurTournee (collecteur_id, tournee_id)
+    SELECT premier_collecteur, tournee_id
+    FROM Tournee
+    ON CONFLICT (collecteur_id, tournee_id) DO NOTHING;
+    
+    RAISE NOTICE 'Tournées assignées au collecteur %', premier_collecteur;
+END $$;
+
+-- 4. Ajouter collecteur_id à TourneeEntreprise
+ALTER TABLE TourneeEntreprise ADD COLUMN IF NOT EXISTS collecteur_id UUID;
+
+-- 5. Remplir collecteur_id dans TourneeEntreprise
+UPDATE TourneeEntreprise te
+SET collecteur_id = ct.collecteur_id
+FROM CollecteurTournee ct
+WHERE te.tournee_id = ct.tournee_id
+AND te.collecteur_id IS NULL;
+
+-- 6. Finaliser les contraintes
+ALTER TABLE TourneeEntreprise ALTER COLUMN collecteur_id SET NOT NULL;
+
+ALTER TABLE TourneeEntreprise 
+ADD CONSTRAINT fk_tourneeentreprise_collecteur 
+    FOREIGN KEY (collecteur_id) 
+    REFERENCES users(collecteur_id) 
+    ON DELETE CASCADE;
+
+CREATE INDEX idx_tourneeentreprise_collecteur_id 
+    ON TourneeEntreprise(collecteur_id);
