@@ -1,0 +1,126 @@
+// Lecture en base des données nécessaires au moteur.
+import type postgres from "postgres";
+import type { ClientMoteur, Fenetre, TourneeMoteur } from "./types";
+
+type Sql = postgres.Sql;
+
+const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+export const STATUT_ANNULEE = "annulée";
+
+function heureEnSecondes(h: string | null): number | null {
+    if (!h) return null;
+    const [hh, mm, ss] = h.split(":").map(Number);
+    return hh * 3600 + mm * 60 + (ss || 0);
+}
+
+function nomDuJour(iso: string): string {
+    const [y, m, d] = iso.split("-").map(Number);
+    return JOURS[new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay()];
+}
+
+export interface TourneeAnnulee {
+    id: string;
+    date: string;
+    statut: string | null;
+    clientIds: string[];
+}
+
+export async function chargerTourneesAnnulees(sql: Sql, ids: string[]): Promise<TourneeAnnulee[]> {
+    const lignes = await sql<{ tournee_id: string; date: string; statut_tournee: string | null; entreprise: string | null }[]>`
+        SELECT t.tournee_id, TO_CHAR(t.date, 'YYYY-MM-DD') AS date, t.statut_tournee, te.entreprise
+        FROM tournee t
+        LEFT JOIN tourneeentreprise te ON te.tournee_id = t.tournee_id
+        WHERE t.tournee_id = ANY(${ids}::uuid[])
+        ORDER BY t.tournee_id, te.tournee_entreprise_index
+    `;
+    const parId = new Map<string, TourneeAnnulee>();
+    for (const l of lignes) {
+        const t = parId.get(l.tournee_id) ?? { id: l.tournee_id, date: l.date, statut: l.statut_tournee, clientIds: [] };
+        if (l.entreprise) t.clientIds.push(l.entreprise);
+        parId.set(l.tournee_id, t);
+    }
+    return Array.from(parId.values());
+}
+
+/** Tournées actives (non annulées) des dates données, avec leurs clients dans l'ordre de passage */
+export async function chargerTournees(sql: Sql, dates: string[], exclure: string[] = []): Promise<TourneeMoteur[]> {
+    if (dates.length === 0) return [];
+    const lignes = await sql<{
+        tournee_id: string; date: string; tournee_index: number | null;
+        collecteur_id: string | null; collecteur_nom: string | null; entreprise: string;
+    }[]>`
+        SELECT t.tournee_id, TO_CHAR(t.date, 'YYYY-MM-DD') AS date, t.tournee_index,
+               te.collecteur_id, u.name AS collecteur_nom, te.entreprise
+        FROM tournee t
+        JOIN tourneeentreprise te ON te.tournee_id = t.tournee_id
+        LEFT JOIN users u ON u.collecteur_id = te.collecteur_id
+        WHERE t.date = ANY(${dates}::date[])
+          AND t.statut_tournee IS DISTINCT FROM ${STATUT_ANNULEE}
+          AND t.statut_tournee IS DISTINCT FROM 'annulee'
+          AND NOT (t.tournee_id = ANY(${exclure}::uuid[]))
+        ORDER BY t.date, t.tournee_index, t.tournee_id, te.tournee_entreprise_index
+    `;
+    const parId = new Map<string, TourneeMoteur>();
+    for (const l of lignes) {
+        const t = parId.get(l.tournee_id) ?? {
+            id: l.tournee_id, date: l.date, index: l.tournee_index ?? 1,
+            collecteurId: l.collecteur_id ?? "", collecteurNom: l.collecteur_nom ?? "Sans collecteur", clientIds: [],
+        };
+        if (!t.collecteurId && l.collecteur_id) { t.collecteurId = l.collecteur_id; t.collecteurNom = l.collecteur_nom ?? t.collecteurNom; }
+        if (!t.clientIds.includes(l.entreprise)) t.clientIds.push(l.entreprise);
+        parId.set(l.tournee_id, t);
+    }
+    return Array.from(parId.values());
+}
+
+/** Clients avec coordonnées, seaux et créneaux d'ouverture pour chacune des dates */
+export async function chargerClients(sql: Sql, ids: string[], dates: string[]): Promise<Record<string, ClientMoteur>> {
+    if (ids.length === 0) return {};
+    const lignes = await sql<{
+        entreprise: string; raison_sociale: string | null; adresse_lat: number; adresse_lng: number;
+        s5: number | null; s22: number | null; s120: number | null;
+    }[]>`
+        SELECT entreprise, raison_sociale, adresse_lat, adresse_lng,
+               nb_seaux_theorique_5l AS s5, nb_seaux_theorique_22l AS s22, nb_seaux_theorique_120l AS s120
+        FROM entreprise
+        WHERE entreprise = ANY(${ids}::uuid[])
+          AND archived = FALSE
+          AND adresse_lat IS NOT NULL AND adresse_lng IS NOT NULL
+          AND adresse_lat <> 0 AND adresse_lng <> 0
+    `;
+    const nomsJours = Array.from(new Set(dates.map(nomDuJour)));
+    const dispos = await sql<{
+        entreprise: string; jour: string; matin_debut: string | null; matin_fin: string | null;
+        apresmidi_debut: string | null; apresmidi_fin: string | null;
+    }[]>`
+        SELECT entreprise, jour, matin_debut::text, matin_fin::text, apresmidi_debut::text, apresmidi_fin::text
+        FROM disponibilites
+        WHERE entreprise = ANY(${ids}::uuid[]) AND current = TRUE AND jour = ANY(${nomsJours})
+    `;
+    const creneauxParClientEtJour = new Map<string, Fenetre[]>();
+    for (const d of dispos) {
+        const fenetres: Fenetre[] = [];
+        const md = heureEnSecondes(d.matin_debut), mf = heureEnSecondes(d.matin_fin);
+        const ad = heureEnSecondes(d.apresmidi_debut), af = heureEnSecondes(d.apresmidi_fin);
+        if (md !== null && mf !== null) fenetres.push([md, mf]);
+        if (ad !== null && af !== null) fenetres.push([ad, af]);
+        creneauxParClientEtJour.set(`${d.entreprise}|${d.jour}`, fenetres);
+    }
+    const clients: Record<string, ClientMoteur> = {};
+    for (const l of lignes) {
+        const creneauxParDate: Record<string, Fenetre[]> = {};
+        for (const date of dates) {
+            const f = creneauxParClientEtJour.get(`${l.entreprise}|${nomDuJour(date)}`);
+            if (f !== undefined) creneauxParDate[date] = f;
+        }
+        clients[l.entreprise] = {
+            id: l.entreprise,
+            nom: l.raison_sociale ?? "Client",
+            seaux: Math.max(0, l.s5 ?? 0) + Math.max(0, l.s22 ?? 0) + Math.max(0, l.s120 ?? 0),
+            lat: Number(l.adresse_lat),
+            lng: Number(l.adresse_lng),
+            creneauxParDate,
+        };
+    }
+    return clients;
+}
