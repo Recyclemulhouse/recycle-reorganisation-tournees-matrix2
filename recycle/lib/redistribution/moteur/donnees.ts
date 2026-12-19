@@ -23,11 +23,12 @@ export interface TourneeAnnulee {
     date: string;
     statut: string | null;
     clientIds: string[];
+    collecteurId: string | null;
 }
 
 export async function chargerTourneesAnnulees(sql: Sql, ids: string[]): Promise<TourneeAnnulee[]> {
-    const lignes = await sql<{ tournee_id: string; date: string; statut_tournee: string | null; entreprise: string | null }[]>`
-        SELECT t.tournee_id, TO_CHAR(t.date, 'YYYY-MM-DD') AS date, t.statut_tournee, te.entreprise
+    const lignes = await sql<{ tournee_id: string; date: string; statut_tournee: string | null; entreprise: string | null; collecteur_id: string | null }[]>`
+        SELECT t.tournee_id, TO_CHAR(t.date, 'YYYY-MM-DD') AS date, t.statut_tournee, te.entreprise, te.collecteur_id
         FROM tournee t
         LEFT JOIN tourneeentreprise te ON te.tournee_id = t.tournee_id
         WHERE t.tournee_id = ANY(${ids}::uuid[])
@@ -35,8 +36,9 @@ export async function chargerTourneesAnnulees(sql: Sql, ids: string[]): Promise<
     `;
     const parId = new Map<string, TourneeAnnulee>();
     for (const l of lignes) {
-        const t = parId.get(l.tournee_id) ?? { id: l.tournee_id, date: l.date, statut: l.statut_tournee, clientIds: [] };
+        const t = parId.get(l.tournee_id) ?? { id: l.tournee_id, date: l.date, statut: l.statut_tournee, clientIds: [], collecteurId: null };
         if (l.entreprise) t.clientIds.push(l.entreprise);
+        t.collecteurId ??= l.collecteur_id;
         parId.set(l.tournee_id, t);
     }
     return Array.from(parId.values());
@@ -123,4 +125,9 @@ export async function chargerClients(sql: Sql, ids: string[], dates: string[]): 
         };
     }
     return clients;
+}
+
+export async function nomCollecteur(sql: Sql, collecteurId: string): Promise<string> {
+    const [u] = await sql<{ name: string }[]>`SELECT name FROM users WHERE collecteur_id = ${collecteurId}::uuid`;
+    return u?.name ?? "Collecteur";
 }

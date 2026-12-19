@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import postgres from "postgres";
 import { proposerRedistribution, ErreurVroom } from "@/lib/redistribution/moteur/moteur";
-import { chargerClients, chargerTournees, chargerTourneesAnnulees, STATUT_ANNULEE } from "@/lib/redistribution/moteur/donnees";
-import { aujourdhuiParis, vaguesCandidates } from "@/lib/redistribution/moteur/jours";
+import { chargerClients, chargerTournees, chargerTourneesAnnulees, nomCollecteur, STATUT_ANNULEE } from "@/lib/redistribution/moteur/donnees";
+import { aujourdhuiParis, estJourOuvre, jourOuvreDecale, vaguesCandidates } from "@/lib/redistribution/moteur/jours";
 import { appelVroomHttp } from "@/lib/redistribution/moteur/vroom";
 import type { ModeProposition } from "@/lib/redistribution/moteur/types";
 
@@ -32,7 +32,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *               jours: { type: array, items: { type: string, format: date }, description: "Forcer les jours candidats (une seule vague)" }
  */
 export async function POST(request: NextRequest) {
-    let corps: { tourneeAnnuleeIds?: string[]; clientIds?: string[]; mode?: ModeProposition; jours?: string[] };
+    let corps: {
+        tourneeAnnuleeIds?: string[]; clientIds?: string[]; mode?: ModeProposition; jours?: string[];
+        exceptionnelle?: { date?: string; collecteurId?: string };
+    };
     try {
         corps = await request.json();
     } catch {
@@ -64,17 +67,29 @@ export async function POST(request: NextRequest) {
         const clientsAReplacer = Object.keys(origineParClient).filter((c) => !filtre || filtre.has(c));
 
         const jours = corps.jours?.filter((j) => /^\d{4}-\d{2}-\d{2}$/.test(j));
-        const vagues = jours?.length ? [jours] : vaguesCandidates(dates[0], process.env.REDISTRIBUTION_AUJOURDHUI || aujourdhuiParis());
+        const aPartirDe = process.env.REDISTRIBUTION_AUJOURDHUI || aujourdhuiParis();
+        const vagues = jours?.length ? [jours] : vaguesCandidates(dates[0], aPartirDe);
         if (vagues.length === 0) {
             return NextResponse.json({ success: false, error: "Aucun jour candidat à venir" }, { status: 422 });
         }
-        const tousLesJours = vagues.flat();
+        // Tournée exceptionnelle : par défaut le lendemain ouvré (au plus tôt demain), collecteur de la tournée annulée
+        let dateExceptionnelle = corps.exceptionnelle?.date && /^\d{4}-\d{2}-\d{2}$/.test(corps.exceptionnelle.date)
+            ? corps.exceptionnelle.date : jourOuvreDecale(dates[0], 1);
+        while (dateExceptionnelle <= aPartirDe && !corps.exceptionnelle?.date) dateExceptionnelle = jourOuvreDecale(dateExceptionnelle, 1);
+        if (!estJourOuvre(dateExceptionnelle) && !corps.exceptionnelle?.date) dateExceptionnelle = jourOuvreDecale(dateExceptionnelle, 1);
+        const collecteurExceptionnelle = corps.exceptionnelle?.collecteurId && UUID.test(corps.exceptionnelle.collecteurId)
+            ? corps.exceptionnelle.collecteurId : annulees.find((t) => t.collecteurId)?.collecteurId ?? null;
+        const exceptionnelle = collecteurExceptionnelle
+            ? { date: dateExceptionnelle, collecteurId: collecteurExceptionnelle, collecteurNom: await nomCollecteur(sql, collecteurExceptionnelle) }
+            : undefined;
+
+        const tousLesJours = Array.from(new Set([...vagues.flat(), dateExceptionnelle]));
         const tournees = await chargerTournees(sql, tousLesJours, ids);
         const idsClients = Array.from(new Set([...clientsAReplacer, ...tournees.flatMap((t) => t.clientIds)]));
         const clients = await chargerClients(sql, idsClients, tousLesJours);
 
         const proposition = await proposerRedistribution(
-            { mode, clientsAReplacer, origineParClient, vagues, tournees, clients },
+            { mode, clientsAReplacer, origineParClient, vagues, tournees, clients, exceptionnelle },
             appelVroomHttp(),
         );
         return NextResponse.json({ success: true, dateAnnulee: dates[0], vagues, ...proposition });

@@ -59,7 +59,12 @@ export interface DemandeProposition {
     tournees: TourneeMoteur[];
     clients: Record<string, ClientMoteur>;
     parametres?: Partial<ParametresMoteur>;
+    /** Tournée exceptionnelle à proposer pour les clients qui ne rentrent nulle part */
+    exceptionnelle?: { date: string; collecteurId: string; collecteurNom: string };
 }
+
+/** Identifiant provisoire d'une tournée exceptionnelle proposée (créée à l'enregistrement) */
+export const ID_TOURNEE_EXCEPTIONNELLE = "exceptionnelle";
 
 export interface ArretPropose {
     clientId: string;
@@ -80,6 +85,8 @@ export interface ArretPropose {
 
 export interface TourneeProposee {
     tourneeId: string;
+    /** true pour la tournée exceptionnelle proposée, qui n'existe pas encore en base */
+    exceptionnelle?: boolean;
     date: string;
     index: number;
     collecteurId: string;

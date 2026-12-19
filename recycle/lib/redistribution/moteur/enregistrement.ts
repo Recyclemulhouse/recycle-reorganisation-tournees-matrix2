@@ -3,6 +3,7 @@
 // et chaque changement est noté dans redistribution_mouvement.
 import type postgres from "postgres";
 import { STATUT_ANNULEE } from "./donnees";
+import { ID_TOURNEE_EXCEPTIONNELLE } from "./types";
 
 type Sql = postgres.Sql;
 
@@ -19,6 +20,8 @@ export interface TourneeAEnregistrer {
     clientIds: string[];
     /** Obligatoire seulement pour une tournée encore vide (tournée exceptionnelle) */
     collecteurId?: string;
+    /** Date, obligatoire pour la tournée exceptionnelle à créer (tourneeId = "exceptionnelle") */
+    date?: string;
     dureeMinutes?: number;
     distanceKm?: number;
 }
@@ -51,16 +54,15 @@ function noteRedistribution(dateAnnulee: string): string {
     return `[Replacé suite à l'annulation de la tournée du ${d}/${m}/${y}]`;
 }
 
-export async function enregistrerRedistribution(sql: Sql, demande: DemandeEnregistrement): Promise<ResultatEnregistrement> {
+export async function enregistrerRedistribution(sql: Sql, demandeInitiale: DemandeEnregistrement): Promise<ResultatEnregistrement> {
+    let demande: DemandeEnregistrement = {
+        ...demandeInitiale, tournees: demandeInitiale.tournees.map((t) => ({ ...t, clientIds: [...t.clientIds] })),
+    };
     const idsAnnulees = Array.from(new Set(demande.tourneeAnnuleeIds));
     const idsCibles = demande.tournees.map((t) => t.tourneeId);
     if (idsAnnulees.length === 0 || idsCibles.length === 0) throw new ErreurEnregistrement("Paramètres manquants");
     if (idsCibles.some((id) => idsAnnulees.includes(id))) throw new ErreurEnregistrement("Une tournée annulée ne peut pas recevoir de clients");
 
-    const tousLesClients = demande.tournees.flatMap((t) => t.clientIds);
-    if (new Set(tousLesClients).size !== tousLesClients.length) {
-        throw new ErreurEnregistrement("Un même client apparaît deux fois dans la proposition");
-    }
 
     return sql.begin(async (tx) => {
         // Tournées annulées : verrouillées, toutes annulées, pas encore redistribuées, même jour
@@ -73,37 +75,67 @@ export async function enregistrerRedistribution(sql: Sql, demande: DemandeEnregi
         if (annulees.some((t) => t.redistribution_validee)) throw new ErreurEnregistrement("Cette redistribution a déjà été validée", 409);
         const dateAnnulee = annulees[0].date;
 
+        // Tournée exceptionnelle proposée : créée maintenant
+        const tourneesCreees: string[] = [];
+        for (const t of demande.tournees) {
+            if (t.tourneeId !== ID_TOURNEE_EXCEPTIONNELLE) continue;
+            if (!t.date || !/^\d{4}-\d{2}-\d{2}$/.test(t.date) || !t.collecteurId) {
+                throw new ErreurEnregistrement("Date et collecteur requis pour la tournée exceptionnelle");
+            }
+            if (t.clientIds.length === 0) continue;
+            const [creee] = await tx<{ tournee_id: string }[]>`
+                INSERT INTO tournee (date, tournee_index, tournee_exceptionnelle, tournee_exceptionnelle_raison)
+                SELECT ${t.date}::date, COALESCE(MAX(tournee_index), 0) + 1, TRUE,
+                       ${`Clients replacés suite à l'annulation du ${dateAnnulee.split("-").reverse().join("/")}`}
+                FROM tournee WHERE date = ${t.date}::date
+                RETURNING tournee_id
+            `;
+            t.tourneeId = creee.tournee_id;
+            tourneesCreees.push(creee.tournee_id);
+        }
+        demande = { ...demande, tournees: demande.tournees.filter((t) => t.tourneeId !== ID_TOURNEE_EXCEPTIONNELLE) };
+        const idsCiblesFinales = demande.tournees.map((t) => t.tourneeId);
+
         // Tournées d'accueil : verrouillées et actives
         const cibles = await tx<{ tournee_id: string; statut_tournee: string | null; date: string }[]>`
             SELECT tournee_id, statut_tournee, TO_CHAR(date, 'YYYY-MM-DD') AS date
-            FROM tournee WHERE tournee_id = ANY(${idsCibles}::uuid[]) FOR UPDATE
+            FROM tournee WHERE tournee_id = ANY(${idsCiblesFinales}::uuid[]) FOR UPDATE
         `;
-        if (cibles.length !== idsCibles.length) throw new ErreurEnregistrement("Tournée d'accueil introuvable", 404);
+        if (cibles.length !== idsCiblesFinales.length) throw new ErreurEnregistrement("Tournée d'accueil introuvable", 404);
         if (cibles.some((t) => t.statut_tournee === STATUT_ANNULEE || t.statut_tournee === "annulee")) {
             throw new ErreurEnregistrement("Une tournée d'accueil a été annulée entre-temps", 409);
         }
         const dateParCible = new Map(cibles.map((t) => [t.tournee_id, t.date]));
 
+        // Un client ne peut être prévu qu'une fois par jour
+        const soumisParJour = new Set<string>();
+        for (const t of demande.tournees) for (const c of t.clientIds) {
+            const cle = `${dateParCible.get(t.tourneeId)}|${c}`;
+            if (soumisParJour.has(cle)) throw new ErreurEnregistrement("Un même client apparaît deux fois le même jour");
+            soumisParJour.add(cle);
+        }
+
         const lignesCibles = await tx<Ligne[]>`
             SELECT tournee_id, entreprise, tournee_entreprise_index, collecteur_id, commentaire_gestionnaire,
                    tournee_id_origine, TO_CHAR(date, 'YYYY-MM-DD') AS date
-            FROM tourneeentreprise WHERE tournee_id = ANY(${idsCibles}::uuid[])
+            FROM tourneeentreprise WHERE tournee_id = ANY(${idsCiblesFinales}::uuid[])
         `;
         const lignesAnnulees = await tx<Ligne[]>`
             SELECT tournee_id, entreprise, tournee_entreprise_index, collecteur_id, commentaire_gestionnaire,
                    tournee_id_origine, TO_CHAR(date, 'YYYY-MM-DD') AS date
             FROM tourneeentreprise WHERE tournee_id = ANY(${idsAnnulees}::uuid[])
         `;
-        const actuelle = new Map(lignesCibles.map((l) => [l.entreprise, l]));
+        // Ligne actuelle d'un client pour une date donnée (un client peut être prévu plusieurs jours)
+        const actuelle = new Map(lignesCibles.map((l) => [`${l.date}|${l.entreprise}`, l]));
         const annulee = new Map(lignesAnnulees.map((l) => [l.entreprise, l]));
 
         // Aucun client déjà prévu ne doit disparaître
-        const soumis = new Set(tousLesClients);
-        const perdus = lignesCibles.filter((l) => !soumis.has(l.entreprise));
+        const perdus = lignesCibles.filter((l) => !soumisParJour.has(`${l.date}|${l.entreprise}`));
         if (perdus.length > 0) {
             throw new ErreurEnregistrement(`${perdus.length} client(s) déjà prévu(s) manquent dans la proposition`, 409);
         }
-        const inconnus = tousLesClients.filter((c) => !actuelle.has(c) && !annulee.has(c));
+        const inconnus = demande.tournees.flatMap((t) => t.clientIds
+            .filter((c) => !actuelle.has(`${dateParCible.get(t.tourneeId)}|${c}`) && !annulee.has(c)));
         if (inconnus.length > 0) {
             throw new ErreurEnregistrement(`${inconnus.length} client(s) ne viennent ni des tournées d'accueil ni des tournées annulées`);
         }
@@ -118,8 +150,9 @@ export async function enregistrerRedistribution(sql: Sql, demande: DemandeEnregi
         }
 
         const [redistribution] = await tx<{ id: string }[]>`
-            INSERT INTO redistribution (tournees_annulees, date_annulee, mode, cree_par)
-            VALUES (${idsAnnulees}::uuid[], ${dateAnnulee}::date, ${demande.mode}, ${demande.utilisateurId ?? null})
+            INSERT INTO redistribution (tournees_annulees, date_annulee, mode, cree_par, tournees_creees)
+            VALUES (${idsAnnulees}::uuid[], ${dateAnnulee}::date, ${demande.mode}, ${demande.utilisateurId ?? null},
+                    ${tourneesCreees}::uuid[])
             RETURNING id
         `;
         const rid = redistribution.id;
@@ -131,12 +164,9 @@ export async function enregistrerRedistribution(sql: Sql, demande: DemandeEnregi
             const collecteur = collecteurParCible.get(t.tourneeId)!;
             for (let i = 0; i < t.clientIds.length; i++) {
                 const clientId = t.clientIds[i];
-                const avant = actuelle.get(clientId);
+                const avant = actuelle.get(`${date}|${clientId}`);
                 if (avant) {
                     const memeTournee = avant.tournee_id === t.tourneeId;
-                    if (!memeTournee && avant.date !== date) {
-                        throw new ErreurEnregistrement("Un client déjà prévu ne peut pas changer de jour");
-                    }
                     if (memeTournee && avant.tournee_entreprise_index === i) continue;
                     await tx`
                         INSERT INTO redistribution_mouvement
@@ -197,8 +227,8 @@ export async function annulerRedistribution(
     sql: Sql, redistributionId: string, aujourdhui: string, utilisateurId?: number | null,
 ): Promise<{ retires: number; remis: number }> {
     return sql.begin(async (tx) => {
-        const [r] = await tx<{ id: string; tournees_annulees: string[]; annulee_le: Date | null }[]>`
-            SELECT id, tournees_annulees, annulee_le FROM redistribution WHERE id = ${redistributionId}::uuid FOR UPDATE
+        const [r] = await tx<{ id: string; tournees_annulees: string[]; tournees_creees: string[]; annulee_le: Date | null }[]>`
+            SELECT id, tournees_annulees, tournees_creees, annulee_le FROM redistribution WHERE id = ${redistributionId}::uuid FOR UPDATE
         `;
         if (!r) throw new ErreurEnregistrement("Redistribution introuvable", 404);
         if (r.annulee_le) throw new ErreurEnregistrement("Cette redistribution a déjà été annulée", 409);
@@ -241,6 +271,12 @@ export async function annulerRedistribution(
                 remis++;
             }
         }
+        // Tournées exceptionnelles créées par cette redistribution : supprimées si elles sont vides
+        await tx`
+            DELETE FROM tournee t
+            WHERE t.tournee_id = ANY(${r.tournees_creees}::uuid[])
+              AND NOT EXISTS (SELECT 1 FROM tourneeentreprise te WHERE te.tournee_id = t.tournee_id)
+        `;
         await tx`UPDATE tournee SET redistribution_validee = FALSE WHERE tournee_id = ANY(${r.tournees_annulees}::uuid[])`;
         await tx`
             UPDATE redistribution SET annulee_le = now(), annulee_par = ${utilisateurId ?? null}

@@ -161,11 +161,17 @@ export function construireProbleme(e: EntreeProbleme): ProblemeConstruit {
     // Clients à replacer : n'importe quel jour candidat où ils sont ouverts
     const joursAvecTournee = e.jours.filter((d) => tournees.some((t) => t.date === d));
     const fermes: string[] = [];
+    // Jamais deux passages le même jour : un client déjà prévu un jour ne peut pas y être replacé
+    const joursDejaPrevus = new Map<string, Set<string>>();
+    for (const t of tournees) for (const id of t.clientIds) {
+        joursDejaPrevus.set(id, (joursDejaPrevus.get(id) ?? new Set()).add(t.date));
+    }
     for (const clientId of e.clientsAReplacer) {
         const c = e.clients[clientId];
         if (!c) continue;
         const fenetres: Fenetre[] = [];
         for (const d of joursAvecTournee) {
+            if (joursDejaPrevus.get(clientId)?.has(d)) continue;
             const cr = creneauxDuJour(c, d, p);
             if (cr) fenetres.push(...decalerAuJour(cr, indexJour.get(d)!));
         }

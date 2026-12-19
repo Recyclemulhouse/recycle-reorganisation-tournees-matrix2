@@ -6,7 +6,7 @@ import {
 import {
     PARAMETRES_PAR_DEFAUT,
     type AppelVroom, type ArretPropose, type ClientDejaPrevu, type ClientNonPlace,
-    type DemandeProposition, type ParametresMoteur, type Proposition, type TourneeMoteur,
+    type DemandeProposition, type ParametresMoteur, type Proposition, type TourneeMoteur, ID_TOURNEE_EXCEPTIONNELLE,
     type TourneeProposee, type VroomSolution,
 } from "./types";
 
@@ -204,6 +204,48 @@ export async function proposerRedistribution(demandeInitiale: DemandeProposition
         for (const t of tournees) {
             const r = resultats.get(t.id)!;
             t.clientIds = r.arrets.map((a) => a.clientId);
+        }
+    }
+
+    // 3. Tournée exceptionnelle pour ceux qui restent
+    if (restants.length > 0 && demande.exceptionnelle) {
+        const ex = demande.exceptionnelle;
+        const tournee: TourneeMoteur = {
+            id: ID_TOURNEE_EXCEPTIONNELLE, date: ex.date, index: 99,
+            collecteurId: ex.collecteurId, collecteurNom: ex.collecteurNom, clientIds: [],
+        };
+        tourneesParId.set(tournee.id, tournee);
+        const construit = construireProbleme({
+            mode: "insertion", jours: [ex.date], tournees: [tournee], clientsAReplacer: restants,
+            clients: demande.clients, parametres: p, journeeEntiere: true,
+        });
+        if (construit.probleme.jobs.length > 0) {
+            const solution = verifier(await vroom(construit.probleme));
+            const route = solution.routes?.[0];
+            if (route) {
+                const arrets: ArretPropose[] = route.steps
+                    .filter((s) => s.type === "job" && s.id !== undefined)
+                    .map((s) => {
+                        const job = construit.jobs.get(s.id!)!;
+                        const c = demande.clients[job.clientId];
+                        return {
+                            clientId: c.id, nom: c.nom, seaux: c.seaux, lat: c.lat, lng: c.lng, isNew: true,
+                            tourneeOrigine: demande.origineParClient[c.id] ?? null, arrivee: s.arrival,
+                            horsCreneau: horsCreneau(demande, c.id, ex.date, s.arrival, p),
+                        };
+                    });
+                const debut = route.steps[0].arrival;
+                const fin = route.steps[route.steps.length - 1].arrival;
+                resultats.set(tournee.id, {
+                    tourneeId: tournee.id, exceptionnelle: true, date: ex.date, index: tournee.index,
+                    collecteurId: ex.collecteurId, collecteurNom: ex.collecteurNom, arrets,
+                    seaux: arrets.reduce((s, a) => s + Math.max(1, a.seaux), 0),
+                    dureeMinutes: Math.round((fin - debut) / 60), distanceKm: Math.round((route.distance ?? 0) / 100) / 10,
+                    debut, fin,
+                });
+                const places = new Set(arrets.map((a) => a.clientId));
+                restants = restants.filter((id) => !places.has(id));
+            }
         }
     }
 

@@ -33,3 +33,6 @@ CREATE TABLE IF NOT EXISTS redistribution_mouvement (
 CREATE INDEX IF NOT EXISTS idx_redistribution_mouvement_redistribution ON redistribution_mouvement(redistribution_id);
 
 ALTER TABLE tourneeentreprise ADD COLUMN IF NOT EXISTS redistribution_id uuid REFERENCES redistribution(id) ON DELETE SET NULL;
+
+-- Tournées exceptionnelles créées par une redistribution (supprimées si on l'annule)
+ALTER TABLE redistribution ADD COLUMN IF NOT EXISTS tournees_creees uuid[] NOT NULL DEFAULT '{}';
