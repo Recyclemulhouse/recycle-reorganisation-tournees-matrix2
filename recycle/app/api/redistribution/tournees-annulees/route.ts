@@ -85,6 +85,9 @@ export async function GET(request: NextRequest) {
                 COALESCE(u.name, 'Tournée Sans Collecteur') AS collecteur_nom,
                 u.collecteur_id,
                 t.redistribution_validee       AS deja_redistribuee,
+                (SELECT r.id FROM redistribution r
+                  WHERE t.tournee_id = ANY(r.tournees_annulees) AND r.annulee_le IS NULL
+                  ORDER BY r.cree_le DESC LIMIT 1) AS redistribution_id,
                 COUNT(DISTINCT te.entreprise)  AS nb_clients,
                 COALESCE(SUM(
                                  GREATEST(0, COALESCE(e.nb_seaux_theorique_5l,   0)) +
@@ -151,6 +154,7 @@ export async function GET(request: NextRequest) {
                 nbTourneesDispoJ1: dispoParDate.get(dateAnnulee) ?? 0,
                 dateJ1Affichage:   `${dd}/${mm}/${yy}`,
                 dejaRedistribuee:  esRedistribuee,
+                redistributionId:  (r.redistribution_id as string | null) ?? null,
                 label:             `${(r.collecteur_nom as string).split(" ")[0]} · ${r.date_affichage}`,
             };
         });

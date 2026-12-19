@@ -164,7 +164,7 @@ function ColonneTournee({
             <div className="px-3 py-2.5 border-b" style={{ borderColor: GRIS_BORDER, borderLeft: `4px solid ${couleur}` }}>
                 <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-xs flex-1 truncate" style={{ color: VERT }}>
-                        Tournée {index + 1}
+                        {tournee.collecteurNom || `Tournée ${index + 1}`}
                     </span>
                     {isOver && (
                         <span
@@ -190,7 +190,7 @@ function ColonneTournee({
                     )}
                 </div>
                 <div className="flex items-center gap-1 mt-0.5 text-[10px] text-gray-400">
-                    <span>Véhicule Borée - {tournee.date}</span>
+                    <span>{tournee.vehiculeNom || "Véhicule"} · {tournee.date.split("-").reverse().join("/")}</span>
                 </div>
 
                 <VehicleLoadGauge
@@ -201,16 +201,16 @@ function ColonneTournee({
                 />
 
                 {/* Durée et distance estimées */}
-                {(duree || distance) && (
+                {(!!duree || !!distance) && (
                     <div className="flex items-center gap-3 mt-1.5">
-                        {duree && (
+                        {!!duree && (
                             <span className="flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md"
                                   style={{ background: '#f0fdf4', color: VERT }}>
                                 <ClockIcon className="w-3 h-3" />
                                 {Math.floor(duree / 60) > 0 ? `${Math.floor(duree / 60)}h${(duree % 60) > 0 ? (duree % 60).toString().padStart(2, '0') : ''}` : `${duree}min`}
                             </span>
                         )}
-                        {distance && (
+                        {!!distance && (
                             <span className="flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-md"
                                   style={{ background: '#f0f9ff', color: '#0369a1' }}>
                                 <MapPinIcon className="w-3 h-3" />
