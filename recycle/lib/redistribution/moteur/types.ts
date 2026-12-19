@@ -74,6 +74,8 @@ export interface ArretPropose {
     arrivee: number;
     /** Arrivée hors des créneaux d'ouverture connus */
     horsCreneau: boolean;
+    /** Client sans coordonnées GPS ou archivé : laissé tel quel en fin de tournée, non calculé */
+    nonCalcule?: boolean;
 }
 
 export interface TourneeProposee {

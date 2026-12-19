@@ -1824,10 +1824,13 @@ export async function annulerTournee(
             const horodatage = new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
             const commentaire = `[ANNULATION ${horodatage}] ${motif}`;
 
+            // On ajoute le motif à la suite du commentaire existant (consignes d'accès, etc.) sans l'écraser
             await sql.query(
                 `
                 UPDATE tourneeentreprise
-                SET commentaire_gestionnaire = $1
+                SET commentaire_gestionnaire = CASE
+                    WHEN COALESCE(TRIM(commentaire_gestionnaire), '') = '' THEN $1
+                    ELSE commentaire_gestionnaire || E'\n' || $1 END
                 WHERE tournee_id = $2
                 `,
                 [commentaire, tourneeId]
@@ -1902,31 +1905,18 @@ export async function restaurerTournee(
             return { success: false, message: 'Cette tournée n\'est pas annulée.' };
         }
 
-        // 1. Restaurer les index originaux des historiques réordonnés
-        await sql.query(
-            `UPDATE tourneeentreprise
-             SET tournee_entreprise_index = index_avant_redistribution,
-                 index_avant_redistribution = NULL
-             WHERE index_avant_redistribution IS NOT NULL
-               AND tournee_id = ANY(
-                 SELECT DISTINCT tournee_id FROM tourneeentreprise
-                 WHERE commentaire_gestionnaire LIKE $1
-             )`,
-            [`[REDISTRIBUTION] Depuis tournée annulée ${tourneeId}%`]
-        );
-
-        // 2. Supprimer les lignes redistribuées créées depuis cette tournée
-        await sql.query(
-            `DELETE FROM tourneeentreprise
-             WHERE commentaire_gestionnaire LIKE $1`,
-            [`[REDISTRIBUTION] Depuis tournée annulée ${tourneeId}%`]
-        );
-
-        // 3. Remettre redistribution_validee à false
-        await sql.query(
-            `UPDATE tournee SET redistribution_validee = FALSE WHERE tournee_id = $1`,
+        // Une redistribution validée s'annule d'abord (bouton « Annuler la redistribution »),
+        // qui remet chaque client à sa place d'origine.
+        const validee = await sql.query(
+            `SELECT redistribution_validee FROM tournee WHERE tournee_id = $1`,
             [tourneeId]
         );
+        if (validee.rows[0]?.redistribution_validee) {
+            return {
+                success: false,
+                message: 'Cette tournée a été redistribuée : annulez d\'abord la redistribution.',
+            };
+        }
 
         // 4. Restaurer le statut
         await sql.query(
@@ -1979,7 +1969,9 @@ export async function annulerToutesLesTourneesduJour(
             const horodatage = new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
             const commentaire = `[ANNULATION ${horodatage}] ${motif}`;
             await sql.query(
-                `UPDATE tourneeentreprise SET commentaire_gestionnaire = $1
+                `UPDATE tourneeentreprise SET commentaire_gestionnaire = CASE
+                    WHEN COALESCE(TRIM(commentaire_gestionnaire), '') = '' THEN $1
+                    ELSE commentaire_gestionnaire || E'\n' || $1 END
                  WHERE tournee_id = ANY($2::uuid[])`,
                 [commentaire, ids]
             );

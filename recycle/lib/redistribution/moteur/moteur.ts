@@ -165,6 +165,25 @@ export async function proposerRedistribution(demandeInitiale: DemandeProposition
             avertissements.push(`${c.nom} (déjà prévu le ${t.date}) ne tient plus dans la journée : laissé à la fin de sa tournée, à vérifier.`);
         }
 
+        // Clients prévus sans coordonnées (ou archivés) : VROOM ne peut pas les traiter,
+        // on les garde à la fin de leur tournée pour ne jamais les perdre.
+        for (const t of tournees) {
+            const inconnus = t.clientIds.filter((id) => !demande.clients[id]);
+            if (inconnus.length === 0) continue;
+            const r = resultats.get(t.id) ?? {
+                tourneeId: t.id, date: t.date, index: t.index, collecteurId: t.collecteurId,
+                collecteurNom: t.collecteurNom, arrets: [], seaux: 0, dureeMinutes: 0, distanceKm: 0, debut: 0, fin: 0,
+            };
+            for (const id of inconnus) {
+                r.arrets.push({
+                    clientId: id, nom: "Client sans coordonnées", seaux: 0, lat: 0, lng: 0, isNew: false,
+                    tourneeOrigine: t.id, arrivee: r.fin, horsCreneau: false, nonCalcule: true,
+                });
+            }
+            resultats.set(t.id, r);
+            avertissements.push(`${inconnus.length} client(s) sans coordonnées GPS dans la tournée ${t.index} du ${t.date} : laissés en fin de tournée, non calculés.`);
+        }
+
         // Tournées sans aucun arrêt dans la solution : on les garde visibles, vides
         for (const t of tournees) {
             if (!resultats.has(t.id)) {
