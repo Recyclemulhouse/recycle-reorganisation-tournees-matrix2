@@ -173,7 +173,7 @@ const RoutingLayer: React.FC<{
           return marker;
         },
         router: new L.Routing.OSRMv1({
-          serviceUrl: 'https://router.project-osrm.org/route/v1',
+          serviceUrl: '/api/osrm/route/v1',
         }),
       });
 

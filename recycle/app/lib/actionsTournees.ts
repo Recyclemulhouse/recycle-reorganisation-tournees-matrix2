@@ -17,7 +17,7 @@
  * Voir documentation complète dans Documentation_Recycle.md
  */
 // https://nextjs.org/learn/dashboard-app/mutating-data
-import { sql } from '@/app/lib/db';
+import { sql, ouvrirTransaction } from '@/app/lib/db';
 import { TourneeEntreprise } from './definition';
 import { revalidatePath } from 'next/cache';
 import { enregistrerIncidentEtMettreEnAttente } from '@/lib/actionsIncident';
@@ -789,12 +789,12 @@ export async function transfererTourneeEntrepriseBatch(
         }
 
         // 5. Effectuer tous les transferts en une seule transaction
-        await sql.query('BEGIN');
+        const tx = await ouvrirTransaction();
         
         try {
             // Insérer toutes les nouvelles tournées entreprises
             for (const data of transferData) {
-                await sql.query(`
+                await tx.query(`
                     INSERT INTO TourneeEntreprise (
                         entreprise, tournee_id, collecteur_id, tournee_entreprise_index, date,
                         commentaire_gestionnaire, commentaire_collecteur, nb_seaux_effectif_5l,
@@ -825,14 +825,14 @@ export async function transfererTourneeEntrepriseBatch(
             }
 
             // Supprimer toutes les anciennes tournées entreprises
-            await sql.query(`
+            await tx.query(`
                 DELETE FROM TourneeEntreprise 
                 WHERE entreprise = $1 AND collecteur_id = $2 AND tournee_id = ANY($3)
             `, [entreprise, collecteurSource, tourneeIds]);
 
-            await sql.query('COMMIT');
+            await tx.commit();
         } catch (error) {
-            await sql.query('ROLLBACK');
+            await tx.rollback();
             return {
                 success: false,
                 message: 'Erreur lors de la transaction : ' + (error instanceof Error ? error.message : 'Erreur inconnue')
@@ -974,11 +974,11 @@ export async function transfererTourneeEntreprise(
         const nouvelIndex = parseInt(tourneesExistantes.rows[0].count);
 
         // ✅ OPTIMISATION : Transaction pour garantir la cohérence
-        await sql.query('BEGIN');
+        const tx = await ouvrirTransaction();
         
         try {
             // 4. Insérer la nouvelle tournée entreprise avec le collecteur de destination
-            await sql.query(`
+            await tx.query(`
                 INSERT INTO TourneeEntreprise (
                     entreprise, tournee_id, collecteur_id, tournee_entreprise_index, date,
                     commentaire_gestionnaire, commentaire_collecteur, nb_seaux_effectif_5l,
@@ -1008,15 +1008,15 @@ export async function transfererTourneeEntreprise(
             ]);
 
             // 5. Supprimer l'ancienne tournée entreprise
-            await sql.query(`
+            await tx.query(`
                 DELETE FROM TourneeEntreprise 
                 WHERE entreprise = $1 AND tournee_id = $2 AND collecteur_id = $3
             `, [entreprise, tourneeId, collecteurSource]);
             
-            await sql.query('COMMIT');
+            await tx.commit();
             
         } catch (error) {
-            await sql.query('ROLLBACK');
+            await tx.rollback();
             throw error;
         }
 
@@ -1158,14 +1158,14 @@ export async function transfererTourneeComplete(
         `, [collecteurDestination, semaineSource, anneeSource]);
 
         // 8. Commencer la transaction
-        await sql.query('BEGIN');
+        const tx = await ouvrirTransaction();
 
         try {
             const tourneeIdDestination = tourneeDestination.rows[0].tournee_id;
             const dateCible = tourneeDestination.rows[0].date;
             
             // Calculer l'index de départ pour cette tournée
-            const indexDepart = await sql.query(`
+            const indexDepart = await tx.query(`
                 SELECT COALESCE(MAX(tournee_entreprise_index), 0) + 1 as next_index
                 FROM TourneeEntreprise 
                 WHERE tournee_id = $1 AND collecteur_id = $2
@@ -1192,7 +1192,7 @@ export async function transfererTourneeComplete(
             const incidentsArchivedAt = tourneesEntreprisesSource.rows.map(te => te.incident_archived_at);
 
             // INSERTION EN BATCH
-            await sql.query(`
+            await tx.query(`
                 INSERT INTO TourneeEntreprise (
                     entreprise, tournee_id, collecteur_id, tournee_entreprise_index, date,
                     commentaire_gestionnaire, commentaire_collecteur, nb_seaux_effectif_5l,
@@ -1213,7 +1213,7 @@ export async function transfererTourneeComplete(
             ]);
 
             // 9. Supprimer la tournée source
-            await sql.query(`
+            await tx.query(`
                 DELETE FROM TourneeEntreprise 
                 WHERE tournee_id = $1 AND collecteur_id = $2
             `, [tourneeIdSource, collecteurSource]);
@@ -1225,7 +1225,7 @@ export async function transfererTourneeComplete(
                 .map(t => t.tournee_id);
             
             if (tourneesSourceAExceptionnaliser.length > 0) {
-                await sql.query(`
+                await tx.query(`
                     UPDATE Tournee 
                     SET tournee_exceptionnelle = true 
                     WHERE tournee_id = ANY($1)
@@ -1238,14 +1238,14 @@ export async function transfererTourneeComplete(
                 .map(t => t.tournee_id);
             
             if (tourneesDestinationAExceptionnaliser.length > 0) {
-                await sql.query(`
+                await tx.query(`
                     UPDATE Tournee 
                     SET tournee_exceptionnelle = true 
                     WHERE tournee_id = ANY($1)
                 `, [tourneesDestinationAExceptionnaliser]);
             }
 
-            await sql.query('COMMIT');
+            await tx.commit();
 
             // Revalidation
             revalidatePath('/dashboard', 'layout');
@@ -1266,7 +1266,7 @@ export async function transfererTourneeComplete(
             };
 
         } catch (error) {
-            await sql.query('ROLLBACK');
+            await tx.rollback();
             throw error;
         }
 
@@ -1317,7 +1317,7 @@ export async function synchroniserMoisSuivant() {
         let totalPreserves = 0;
         const detailsParCollecteur: any[] = [];
 
-        await sql.query('BEGIN');
+        const tx = await ouvrirTransaction();
 
         try {
             // Pour chaque collecteur
@@ -1332,7 +1332,7 @@ export async function synchroniserMoisSuivant() {
                     for (let tourneeIndex = 1; tourneeIndex <= 5; tourneeIndex++) {
 
                         // 2. Trouver LA DERNIÈRE tournée NON EXCEPTIONNELLE du mois M+5 comme référence
-                        const tourneeReference = await sql.query(`
+                        const tourneeReference = await tx.query(`
                             SELECT t.tournee_id, te.entreprise, te.tournee_entreprise_index, te.commentaire_gestionnaire
                             FROM Tournee t
                             JOIN CollecteurTournee ct ON t.tournee_id = ct.tournee_id
@@ -1357,7 +1357,7 @@ export async function synchroniserMoisSuivant() {
 
                         // Récupérer TOUTES les entreprises de cette tournée de référence
                         const tourneeRefId = tourneeReference.rows[0].tournee_id;
-                        const templateComplet = await sql.query(`
+                        const templateComplet = await tx.query(`
                             SELECT entreprise, tournee_entreprise_index, commentaire_gestionnaire
                             FROM TourneeEntreprise
                             WHERE tournee_id = $1 AND collecteur_id = $2
@@ -1374,7 +1374,7 @@ export async function synchroniserMoisSuivant() {
                         }));
 
                         // 3. Pour chaque tournée du mois M+6 avec ce jour et index
-                        const tourneesCibles = await sql.query(`
+                        const tourneesCibles = await tx.query(`
                             SELECT t.tournee_id, t.date
                             FROM Tournee t
                             JOIN CollecteurTournee ct ON t.tournee_id = ct.tournee_id
@@ -1399,7 +1399,7 @@ export async function synchroniserMoisSuivant() {
                             const dateCible = tourneeCible.date;
 
                             // 4. Récupérer les entreprises déjà existantes dans cette tournée
-                            const entreprisesExistantes = await sql.query(`
+                            const entreprisesExistantes = await tx.query(`
                                 SELECT entreprise, is_entreprise_ouverte, commentaire_collecteur,
                                        nb_seaux_effectif_5l, nb_seaux_effectif_22l, nb_seaux_effectif_120l,
                                        statut_tournee_entreprise, heure_debut_tournee_entreprise,
@@ -1426,7 +1426,7 @@ export async function synchroniserMoisSuivant() {
                             }
 
                             if (entreprisesASupprimer.length > 0) {
-                                await sql.query(`
+                                await tx.query(`
                                     DELETE FROM TourneeEntreprise
                                     WHERE tournee_id = $1 AND collecteur_id = $2 AND entreprise = ANY($3)
                                 `, [tourneeIdCible, collecteurId, entreprisesASupprimer]);
@@ -1483,7 +1483,7 @@ export async function synchroniserMoisSuivant() {
                                     updateArrays.indexes.push(item.nouvelIndex);
                                 }
 
-                                await sql.query(`
+                                await tx.query(`
                                     UPDATE TourneeEntreprise
                                     SET tournee_entreprise_index = data_table.new_index
                                     FROM (
@@ -1517,7 +1517,7 @@ export async function synchroniserMoisSuivant() {
                                     insertArrays.commentaires.push(item.commentaire || '');
                                 }
 
-                                await sql.query(`
+                                await tx.query(`
                                     INSERT INTO TourneeEntreprise (
                                         entreprise, tournee_id, collecteur_id, tournee_entreprise_index, date,
                                         commentaire_gestionnaire, commentaire_collecteur,
@@ -1556,7 +1556,7 @@ export async function synchroniserMoisSuivant() {
                 }
             }
 
-            await sql.query('COMMIT');
+            await tx.commit();
 
             console.log(`✅ Synchronisation terminée : ${totalAjoutes} entreprises ajoutées, ${totalPreserves} préservées`);
 
@@ -1571,7 +1571,7 @@ export async function synchroniserMoisSuivant() {
             };
 
         } catch (error) {
-            await sql.query('ROLLBACK');
+            await tx.rollback();
             console.error('❌ Erreur lors de la synchronisation:', error);
             throw error;
         }
@@ -1645,7 +1645,7 @@ export async function transfererTourneeCompleteFuture(
         }
 
         // 4. Commencer la transaction
-        await sql.query('BEGIN');
+        const tx = await ouvrirTransaction();
 
         try {
             let successCount = 0;
@@ -1654,7 +1654,7 @@ export async function transfererTourneeCompleteFuture(
             // Pour chaque tournée future
             for (const tourneeFuture of tourneesFuturesSource.rows) {
                 // Trouver ou créer la tournée destination correspondante
-                let tourneeDestination = await sql.query(`
+                let tourneeDestination = await tx.query(`
                     SELECT t.tournee_id
                     FROM Tournee t
                     JOIN CollecteurTournee ct ON t.tournee_id = ct.tournee_id
@@ -1667,7 +1667,7 @@ export async function transfererTourneeCompleteFuture(
 
                 if (tourneeDestination.rows.length === 0) {
                     // Créer la tournée de destination
-                    const nouvelleTournee = await sql.query(`
+                    const nouvelleTournee = await tx.query(`
                         INSERT INTO Tournee (tournee_id, date, tournee_index, tournee_exceptionnelle, statut_tournee)
                         VALUES (gen_random_uuid(), $1, $2, false, 'non_collecte')
                         RETURNING tournee_id
@@ -1675,7 +1675,7 @@ export async function transfererTourneeCompleteFuture(
 
                     tourneeIdDestination = nouvelleTournee.rows[0].tournee_id;
 
-                    await sql.query(`
+                    await tx.query(`
                         INSERT INTO CollecteurTournee (collecteur_id, tournee_id)
                         VALUES ($1, $2)
                     `, [collecteurDestination, tourneeIdDestination]);
@@ -1684,7 +1684,7 @@ export async function transfererTourneeCompleteFuture(
                 }
 
                 // Calculer l'index de départ pour cette tournée
-                const indexDepart = await sql.query(`
+                const indexDepart = await tx.query(`
                     SELECT COALESCE(MAX(tournee_entreprise_index), -1) + 1 as next_index
                     FROM TourneeEntreprise
                     WHERE tournee_id = $1 AND collecteur_id = $2
@@ -1705,7 +1705,7 @@ export async function transfererTourneeCompleteFuture(
                 const nbSeaux120l = tourneesEntreprisesSource.rows.map(te => te.nb_seaux_effectif_120l);
 
                 // Insertion batch
-                await sql.query(`
+                await tx.query(`
                     INSERT INTO TourneeEntreprise (
                         entreprise, tournee_id, collecteur_id, tournee_entreprise_index, date,
                         commentaire_gestionnaire, commentaire_collecteur, nb_seaux_effectif_5l,
@@ -1722,7 +1722,7 @@ export async function transfererTourneeCompleteFuture(
                 ]);
 
                 // Supprimer les anciennes tournées entreprises
-                await sql.query(`
+                await tx.query(`
                     DELETE FROM TourneeEntreprise
                     WHERE tournee_id = $1 AND collecteur_id = $2
                 `, [tourneeFuture.tournee_id, collecteurSource]);
@@ -1731,13 +1731,13 @@ export async function transfererTourneeCompleteFuture(
                 totalTransferred += tourneesEntreprisesSource.rows.length;
             }
 
-            await sql.query('COMMIT');
+            await tx.commit();
 
             // Revalidation
             revalidatePath('/dashboard', 'layout');
 
             // Vérifier s'il reste des tournées au-delà
-            const checkMore = await sql.query(`
+            const checkMore = await tx.query(`
                 SELECT COUNT(*) as count
                 FROM Tournee t
                 JOIN CollecteurTournee ct ON t.tournee_id = ct.tournee_id
@@ -1764,7 +1764,7 @@ export async function transfererTourneeCompleteFuture(
             };
 
         } catch (error) {
-            await sql.query('ROLLBACK');
+            await tx.rollback();
             throw error;
         }
 

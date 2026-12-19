@@ -22,6 +22,7 @@ describe('règles d\'accès aux API', () => {
 
   it('laisse les jours fériés et les utilisateurs à tout utilisateur connecté', () => {
     expect(isRouteGestionnaireApi('/api/jours-feries')).toBe(false);
+    expect(isRouteGestionnaireApi('/api/osrm/route/v1/driving/7.3,47.7;7.4,47.8')).toBe(false);
     expect(isRouteGestionnaireApi('/api/users')).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 const sql = postgres(process.env.DATABASE_URL!, { ssl: false });
 const DEPOT = { lat: 47.7620, lng: 7.3594 };
-const OSRM_URL = `http://localhost:${process.env.OSRM_PORT || 5000}`;
+const OSRM_URL = process.env.OSRM_URL || `http://localhost:${process.env.OSRM_PORT || 5000}`;
 
 type WaypointRow = {
     tournee_id: string;
