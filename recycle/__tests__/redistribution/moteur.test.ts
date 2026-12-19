@@ -1,3 +1,4 @@
+import { poidsSeaux } from '@/lib/redistribution/moteur/donnees';
 import { construireProbleme, fusionnerFenetres, plagesDeTravail } from '@/lib/redistribution/moteur/probleme';
 import { proposerRedistribution, ErreurVroom, calculerJoursPreferes } from '@/lib/redistribution/moteur/moteur';
 import { jourOuvreDecale, vaguesCandidates } from '@/lib/redistribution/moteur/jours';
@@ -147,5 +148,15 @@ describe('jour le plus éloigné de l\'autre passage', () => {
       clients: { n: client('n') }, parametres: P, joursPreferes: new Map([['n', new Set(['2026-03-20'])]]),
     });
     expect(probleme.jobs[0].time_windows).toEqual([[86400 + h(7), 86400 + h(15)]]);
+  });
+});
+
+describe('poids des bacs', () => {
+  it('1 bac = 1 seau par défaut', () => {
+    expect(poidsSeaux(undefined)).toEqual({ l5: 1, l22: 1, l120: 1 });
+  });
+  it('lit le réglage REDISTRIBUTION_POIDS_SEAUX', () => {
+    expect(poidsSeaux('5L:0.25, 22L:1, 120L:5')).toEqual({ l5: 0.25, l22: 1, l120: 5 });
+    expect(poidsSeaux('120L:abc')).toEqual({ l5: 1, l22: 1, l120: 1 });
   });
 });

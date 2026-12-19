@@ -98,6 +98,22 @@ export async function chargerAutresPassages(
     return res;
 }
 
+/**
+ * Poids de chaque type de bac dans la capacité du véhicule (90 « seaux »).
+ * Par défaut 1 bac = 1 seau, quelle que soit sa taille. Réglable par la variable
+ * REDISTRIBUTION_POIDS_SEAUX, par exemple "5L:0.25,22L:1,120L:5".
+ */
+export function poidsSeaux(valeur = process.env.REDISTRIBUTION_POIDS_SEAUX): { l5: number; l22: number; l120: number } {
+    const poids = { l5: 1, l22: 1, l120: 1 };
+    for (const morceau of (valeur ?? "").split(",")) {
+        const m = morceau.trim().match(/^(5|22|120)\s*L\s*:\s*([0-9]+(?:[.,][0-9]+)?)$/i);
+        if (!m) continue;
+        const n = Number(m[2].replace(",", "."));
+        if (Number.isFinite(n) && n >= 0) poids[`l${m[1]}` as "l5" | "l22" | "l120"] = n;
+    }
+    return poids;
+}
+
 /** Clients avec coordonnées, seaux et créneaux d'ouverture pour chacune des dates */
 export async function chargerClients(sql: Sql, ids: string[], dates: string[]): Promise<Record<string, ClientMoteur>> {
     if (ids.length === 0) return {};
@@ -132,6 +148,7 @@ export async function chargerClients(sql: Sql, ids: string[], dates: string[]): 
         creneauxParClientEtJour.set(`${d.entreprise}|${d.jour}`, fenetres);
     }
     const clients: Record<string, ClientMoteur> = {};
+    const poids = poidsSeaux();
     for (const l of lignes) {
         const creneauxParDate: Record<string, Fenetre[]> = {};
         for (const date of dates) {
@@ -141,7 +158,9 @@ export async function chargerClients(sql: Sql, ids: string[], dates: string[]): 
         clients[l.entreprise] = {
             id: l.entreprise,
             nom: l.raison_sociale ?? "Client",
-            seaux: Math.max(0, l.s5 ?? 0) + Math.max(0, l.s22 ?? 0) + Math.max(0, l.s120 ?? 0),
+            seaux: Math.ceil(
+                poids.l5 * Math.max(0, l.s5 ?? 0) + poids.l22 * Math.max(0, l.s22 ?? 0) + poids.l120 * Math.max(0, l.s120 ?? 0),
+            ),
             lat: Number(l.adresse_lat),
             lng: Number(l.adresse_lng),
             creneauxParDate,
