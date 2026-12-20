@@ -393,7 +393,7 @@ export default function PageRedistribution() {
         {proposition && (
           <div className="flex items-center justify-between">
             <p className="text-xs text-gray-600">
-              {modifie ? "Modifié à la main : les durées seront recalculées au prochain « Recalculer »." : "Proposition calculée : horaires d'ouverture, 4 min par arrêt, 90 seaux, 10 min au dépôt entre deux tournées, journée 7h–15h."}
+              {modifie ? "Modifié à la main : les durées seront recalculées au prochain « Recalculer »." : "Proposition calculée : horaires d'ouverture, arrivée au plus tard 10 min avant la fermeture, 4 min par arrêt, 90 seaux, 10 min au dépôt entre deux tournées, journée 7h–15h."}
             </p>
             <button onClick={valider} disabled={enregistrement || chargement}
                     className="px-6 py-2 rounded-full text-sm font-semibold text-white disabled:opacity-50" style={{ background: VERT }}>

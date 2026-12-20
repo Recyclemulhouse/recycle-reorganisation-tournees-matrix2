@@ -59,7 +59,12 @@ export function creneauxDuJour(client: ClientMoteur, date: string, p: Parametres
     const connus = client.creneauxParDate[date];
     if (connus === undefined) return [[p.debutJournee, p.finJournee]];
     if (connus.length === 0) return null;
-    return fusionnerFenetres(connus);
+    // Arrivée au plus tard 10 min (margeFermeture) avant chaque fermeture, pour absorber les décalages
+    const marge = p.margeFermeture ?? 0;
+    const fenetres = fusionnerFenetres(connus)
+        .map(([a, b]) => [a, b - marge] as Fenetre)
+        .filter(([a, b]) => b >= a);
+    return fenetres.length > 0 ? fenetres : null;
 }
 
 /** Trie et fusionne les créneaux qui se chevauchent ou se touchent (VROOM les exige disjoints) */

@@ -15,6 +15,8 @@ export interface ParametresMoteur {
     capaciteTournee: number;
     /** Temps passé au dépôt entre deux tournées d'un même collecteur (vidage, rechargement) */
     tempsDepot: number;
+    /** Marge avant la fermeture d'un client : on doit arriver au plus tard fermeture - margeFermeture */
+    margeFermeture: number;
     depot: { lat: number; lng: number };
 }
 
@@ -24,6 +26,7 @@ export const PARAMETRES_PAR_DEFAUT: ParametresMoteur = {
     tempsArret: 4 * 60,
     capaciteTournee: 90,
     tempsDepot: 10 * 60,
+    margeFermeture: 10 * 60,
     depot: { lat: 47.761960679744554, lng: 7.3594077260622095 },
 };
 

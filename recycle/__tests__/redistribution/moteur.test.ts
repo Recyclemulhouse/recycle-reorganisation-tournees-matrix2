@@ -1,5 +1,5 @@
 import { poidsSeaux } from '@/lib/redistribution/moteur/donnees';
-import { construireProbleme, fusionnerFenetres, plagesDeTravail } from '@/lib/redistribution/moteur/probleme';
+import { construireProbleme, creneauxDuJour, fusionnerFenetres, plagesDeTravail } from '@/lib/redistribution/moteur/probleme';
 import { proposerRedistribution, ErreurVroom, calculerJoursPreferes } from '@/lib/redistribution/moteur/moteur';
 import { jourOuvreDecale, vaguesCandidates } from '@/lib/redistribution/moteur/jours';
 import { PARAMETRES_PAR_DEFAUT, type ClientMoteur, type DemandeProposition, type TourneeMoteur, type VroomProbleme, type VroomSolution } from '@/lib/redistribution/moteur/types';
@@ -71,7 +71,7 @@ describe('construction du problème VROOM', () => {
     const c = { ...clients, n: client('n', { '2026-03-16': [[h(8), h(12)]], '2026-03-18': [[h(14), h(16)]] }) };
     const t2 = [tournee('a', '2026-03-16', 1, []), tournee('b', '2026-03-18', 1, [])];
     const { probleme } = construireProbleme({ mode: 'insertion', jours: ['2026-03-16', '2026-03-18'], tournees: t2, clientsAReplacer: ['n'], clients: c, parametres: P });
-    expect(probleme.jobs[0].time_windows).toEqual([[h(8), h(12)], [h(24 + 14), h(24 + 16)]]);
+    expect(probleme.jobs[0].time_windows).toEqual([[h(8), h(12) - 600], [h(24 + 14), h(24 + 16) - 600]]);
   });
 });
 
@@ -159,5 +159,16 @@ describe('poids des bacs', () => {
   it('lit le réglage REDISTRIBUTION_POIDS_SEAUX', () => {
     expect(poidsSeaux('5L:0.25, 22L:1, 120L:5')).toEqual({ l5: 0.25, l22: 1, l120: 5 });
     expect(poidsSeaux('120L:abc')).toEqual({ l5: 1, l22: 1, l120: 1 });
+  });
+});
+
+describe('marge avant fermeture', () => {
+  it('impose d\'arriver au plus tard 10 min avant la fermeture', () => {
+    const c = client('x', { '2026-03-18': [[h(8), h(12)], [h(14), h(18)]] });
+    expect(creneauxDuJour(c, '2026-03-18', P)).toEqual([[h(8), h(11) + 50 * 60], [h(14), h(17) + 50 * 60]]);
+  });
+  it('ne coupe pas entre deux créneaux qui se touchent', () => {
+    const c = client('x', { '2026-03-18': [[h(8), h(13)], [h(13), h(18)]] });
+    expect(creneauxDuJour(c, '2026-03-18', P)).toEqual([[h(8), h(17) + 50 * 60]]);
   });
 });
